@@ -71,7 +71,7 @@ export function createMcp(client) {
     try { actionObservationOptions(args); } catch (error) { ctx.addIssue({ code: 'custom', message: error.message }); }
   });
   const observe = { observe: z.union([observeSchema(), snapshotObservation]).optional().describe('Post-action control read or snapshot diff; see shared observation rules.') };
-  const timing = name => z.union([integerRange(name, 0, 1000), z.tuple([integerRange(name, 0, 1000), integerRange(name, 0, 1000)]).refine(([min, max]) => min <= max, 'Use an ordered [min, max] pair')]);
+  const timing = name => z.union([integerRange(name, 0, 1000), z.array(integerRange(name, 0, 1000)).length(2).refine(([min, max]) => min <= max, 'Use an ordered [min, max] pair')]);
   const offset = { offset: z.object({ x_ratio: z.number().min(0).max(1), y_ratio: z.number().min(0).max(1) }).strict().optional().describe('Native element only: ratios within its content quad; hit checks still apply.') };
   const settle = { settle_ms: timing('settle_ms').optional().describe('After preparation, before dispatch: ms or uniform [min,max]; min<=max.') };
   const captureFileChooser = { capture_file_chooser: z.boolean().optional().describe('Opt in for this click: suppress the file dialog, await a chooser within timeout_ms, then restore manual selection. Upload the pending input with upload_file; concurrent manual clicks are also intercepted during capture.') };
