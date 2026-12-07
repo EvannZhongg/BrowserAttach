@@ -11,6 +11,7 @@ import { ROOT, VERSION, writeJson } from '../src/config.mjs';
 import { setup } from '../src/setup.mjs';
 import { startHub } from '../src/hub.mjs';
 import { ensureHub } from '../src/hub-runtime.mjs';
+import { AttachClient } from '../src/client.mjs';
 
 async function until(check) {
   for (let i = 0; i < 100; i++) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -80,6 +81,43 @@ async function fixture(t, version = '0.16.9') {
   }
   return { ...paired, hub, base, headers, sockets, requests, extension, manifestPath: join(paired.extensionDir, 'manifest.json') };
 }
+
+test('an existing client restarts a stopped Hub on the next call using its custom pairing', async t => {
+  const f = await fixture(t, VERSION);
+  const client = new AttachClient(f.config, f.configPath);
+  t.after(() => client.close());
+  assert.deepEqual((await client.call('list_browsers')).browsers, []);
+  const firstSocket = client.socket;
+  const disconnected = once(firstSocket, 'close');
+  await f.hub.close();
+  await disconnected;
+  const results = await Promise.all([client.call('list_browsers'), client.call('list_browsers')]);
+  assert.ok(results.every(result => result.browsers.length === 0));
+  assert.notEqual(client.socket, firstSocket);
+  assert.equal(client.counter, 3);
+  assert.equal(client.pending.size, 0);
+  assert.deepEqual(client.config, f.config);
+  assert.equal((await (await fetch(f.base + '/health', { headers: f.headers })).json()).state, 'ready');
+  assert.equal(JSON.parse(await readFile(f.manifestPath, 'utf8')).version, VERSION);
+});
+
+test('closing a client during Hub recovery prevents a late connection or dispatch', async t => {
+  const f = await fixture(t, VERSION);
+  const client = new AttachClient(f.config, f.configPath);
+  t.after(() => client.close());
+  await client.connect();
+  const disconnected = once(client.socket, 'close');
+  await f.hub.close(); await disconnected;
+  const call = client.call('list_browsers');
+  const rejected = assert.rejects(call, /Hub client is closed/);
+  await until(async () => {
+    try { return (await (await fetch(f.base + '/health', { headers: f.headers })).json()).state === 'ready'; }
+    catch { return false; }
+  });
+  await client.close(); await rejected;
+  assert.equal(client.counter, 0);
+  assert.equal(client.socket.readyState, WebSocket.CLOSED);
+});
 
 test('concurrent MCP startups upgrade an idle Hub and extension, preserving the custom pairing', async t => {
   const f = await fixture(t);

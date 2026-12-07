@@ -1,6 +1,6 @@
 # BrowserAttach 使用指南
 
-适用于 **0.36.0**：Node.js 22+、Chrome / Edge 125+、24 个 MCP 工具。安装、配对与升级见 [README](../README.md)，宿主配置见 [Agent 集成](AGENT-INTEGRATION.md)，内部机制见 [架构说明](ARCHITECTURE.md)。
+适用于 **0.36.2**：Node.js 22+、Chrome / Edge 125+、24 个 MCP 工具。安装、配对与升级见 [README](../README.md)，宿主配置见 [Agent 集成](AGENT-INTEGRATION.md)，内部机制见 [架构说明](ARCHITECTURE.md)。
 
 本文供按需查阅，不会自动通过 MCP 发送给 agent。MCP 初始化 `instructions` 提供通用规则，工具 description 与参数 schema 提供调用说明；宿主应把 instructions 纳入模型上下文。
 
@@ -753,4 +753,5 @@ Authorization、Proxy-Authorization、Cookie、Set-Cookie 及 headers、JSON/for
 - 范围为 Chrome / Edge 的 HTTP(S) 与授权 file:// 页面，不含浏览器内部页、扩展页、Firefox / WebKit、系统原生 UI、下载管理和网络拦截；不保证内置 PDF 查看器的正文访问。open_tab 和 fetch 仍仅接受 HTTP(S)。
 - 后台操作要求浏览器运行且页面未冻结；窗口、渲染状态和网站弹窗仍可能影响送达。原生菜单或标签拖动捕获输入时先结束该交互。
 - Hub 日志在配对文件同目录的 hub.log；`browser-attach status` 查看连接，`browser-attach stop` 停止 Hub。
+- 扩展报 `ws://127.0.0.1:47831/extension` 的 `ERR_CONNECTION_REFUSED` 表示未能连接本机 Hub。先用同一配对文件执行 `browser-attach status --config <配对文件>`；服务已停止时执行 `browser-attach start --config <配对文件>`，扩展会自动重连。0.36.2 起，仍在运行的 MCP 在下一次工具调用遇到连接拒绝时也会按原配对路径恢复 Hub；这不会重放已派发的动作，恢复后需重新发现和接管。扩展错误列表中的历史记录不会因恢复连接而自动清除。
 - 宿主将大结果保存为 Artifact 后的长行截断，与工具游标分页不同；宿主适配与升级排查见 [Agent 集成](AGENT-INTEGRATION.md)。

@@ -1,6 +1,6 @@
 # 架构与设计边界
 
-当前实现为 **0.36.1**。本文说明 BrowserAttach 的组件、控制模型与设计取舍；工具参数见 [使用指南](USAGE.md)。
+当前实现为 **0.36.2**。本文说明 BrowserAttach 的组件、控制模型与设计取舍；工具参数见 [使用指南](USAGE.md)。
 
 ## 组件与数据流
 
@@ -45,6 +45,8 @@ MCP 客户端
 | `extension/visuals.js`、`click-visuals.js` | 无标题红色原生标签组、临时点击反馈 |
 
 Hub 按需后台启动（`ensureHub`），多客户端共享；只监听 loopback。
+
+MCP 启动后 Hub 停止时，下一次工具调用在连接被拒绝（ECONNREFUSED）、尚未派发请求的阶段，使用原配对路径重新确保 Hub 运行并连接一次；并发调用共享该连接过程。鉴权或版本拒绝直接报告，已派发请求的断连和超时仍返回结果未知，不自动重放。恢复连接不恢复旧 owner、tab_handle 或 ref，须重新发现和接管。
 
 Hub 与扩展各自保留控制权及串行边界；controller 向具体模块传入所需能力，不共享可变状态总表。sessions 管 debugger session 的归属；observation 管文档/frame 的观察有效性。CDP 事件先更新同一份 network 状态，再将关联结果交给 diagnostics 记录，日志淘汰或读取不改变 fetch 与 wait 使用的网络事实。对话框策略和动作结果观察各自清理自己的状态；未知结果探测使用内部结构化标记，不依赖英文错误文案匹配。
 

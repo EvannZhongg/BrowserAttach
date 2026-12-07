@@ -14,7 +14,7 @@ const npm = args => execFileSync(process.execPath, [process.env.npm_execpath, ..
 execFileSync(process.execPath, [join(ROOT, 'scripts/check-package.mjs')], { stdio: 'inherit' });
 const packed = JSON.parse(npm(['pack', '--ignore-scripts', '--json']))[0];
 const archive = join(ROOT, packed.filename), temp = await mkdtemp(join(tmpdir(), 'attach-package-'));
-let hub, ws, client;
+let hub, ws, client, stopHub;
 try {
   const prefix = join(temp, 'global install');
   npm(['install', '--global', '--prefix', prefix, archive, '--ignore-scripts']);
@@ -32,6 +32,9 @@ try {
   const paired = await setup({ configPath: join(home, 'config.json') });
   const { config, configPath } = paired;
   hub = await startHub(config, { port: 0 });
+  stopHub = () => fetch(`http://127.0.0.1:${config.port}/shutdown`, {
+    method: 'POST', headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
   await writeFile(configPath, JSON.stringify(config));
   assert.equal(paired.extensionDir, join(home, 'extension'));
   assert.equal(JSON.parse(await readFile(join(paired.extensionDir, 'manifest.json'))).version, VERSION);
@@ -67,8 +70,16 @@ try {
   assert.ok(!tools.some(tool => ['browser_console_logs', 'browser_network_logs'].includes(tool.name)));
   const result = await client.callTool({ name: 'browser_discover', arguments: { kind: 'browsers' } });
   assert.equal(JSON.parse(result.content[0].text).browsers[0].browser_id, 'package:one');
-  console.log(JSON.stringify({ archive, files: packed.files.length, installedOutsideCheckout: true, stdioTools: tools.length, extensionDirectoryOutsidePackage: true }));
+  const disconnected = once(ws, 'close');
+  await hub.close(); await disconnected;
+  const recovered = await client.callTool({ name: 'browser_discover', arguments: { kind: 'browsers' } });
+  assert.equal(recovered.isError, undefined);
+  assert.deepEqual(JSON.parse(recovered.content[0].text).browsers, []);
+  const health = await fetch(`http://127.0.0.1:${config.port}/health`, { headers: { Authorization: `Bearer ${config.token}` } });
+  assert.equal((await health.json()).state, 'ready');
+  console.log(JSON.stringify({ archive, files: packed.files.length, installedOutsideCheckout: true, stdioTools: tools.length, extensionDirectoryOutsidePackage: true, stoppedHubRecoveredInSameMcpSession: true }));
 } finally {
   await client?.close(); ws?.close(); await hub?.close();
+  await stopHub?.();
   await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
