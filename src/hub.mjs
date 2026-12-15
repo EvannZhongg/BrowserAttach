@@ -98,13 +98,22 @@ export async function startHub(config, { port = config.port, operationTimeout = 
       if (method === 'list_tabs') {
         const result = await requestBrowser(browser, owner, method, {});
         for (const [key, tab] of observed) if (tab.browser_id === browser.id) observed.delete(key);
-        for (const tab of result.tabs) {
+        const tabs = result.tabs.map(tab => {
           const key = keyFor(browser.id, tab.tab_id);
           observed.set(key, { ...tab, browser_id: browser.id });
           const claim = claims.get(tabClaims.get(key));
-          tab.control = !claim ? 'available' : claim.owner === owner ? 'yours' : 'another_session';
-        }
-        return result;
+          // Keep complete identity in observed; only the discovery response is a preview.
+          const preview = { ...tab, control: !claim ? 'available' : claim.owner === owner ? 'yours' : 'another_session' };
+          for (const [field, limit] of [['title', 120], ['url', 300]]) {
+            if (tab[field].length <= limit) continue;
+            let end = limit;
+            if (/[\uD800-\uDBFF]/.test(tab[field][end - 1])) end--;
+            preview[field] = tab[field].slice(0, end);
+            preview[`${field}_truncated`] = true;
+          }
+          return preview;
+        });
+        return { ...result, tabs };
       }
       const key = keyFor(browser.id, args.tab_id), tab = observed.get(key);
       if (!tab || (args.expected_url != null && tab.url !== args.expected_url) || (args.expected_title != null && tab.title !== args.expected_title))

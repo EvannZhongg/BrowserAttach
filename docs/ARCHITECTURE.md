@@ -1,6 +1,6 @@
 # 架构与设计边界
 
-当前实现为 **0.36.2**。本文说明 BrowserAttach 的组件、控制模型与设计取舍；工具参数见 [使用指南](USAGE.md)。
+当前实现为 **0.36.3**。本文说明 BrowserAttach 的组件、控制模型与设计取舍；工具参数见 [使用指南](USAGE.md)。
 
 ## 组件与数据流
 
@@ -53,6 +53,8 @@ Hub 与扩展各自保留控制权及串行边界；controller 向具体模块�
 wait 将顶层单条件归一化为单项 checks，只有一套条件检查器、轮询和结果封装，复用严格定位器和被动网络事实，以一份 deadline 轮询整组条件，不累积历史通过项。每轮按 frame 定位范围和 DOM/AX 来源分组，同组 DOM 条件一次隔离世界求值，AX 匹配共用一份树；count 只在集合读取时允许多匹配，其他条件仍要求唯一。组内读取有子预算，frame 解析只尝试一次；本轮未读项保持 unavailable。发布前校验 claim、主文档及已读 frame 版本；身份变化不发布相应旧结果，frame/session 状态继续归原模块所有。验证不处理对话框，不滚动或派发输入；actionable 复用几何稳定与只读命中核验。正常的不满足/不可用由验证结果表达，定位歧义、权限及控制权错误沿用工具错误；batch 显式识别非 pass 并停止，保留失败验证和此前动作结果。
 
 MCP 层将 `discover(kind=browsers/tabs)` 映射为内部 `list_browsers/list_tabs`，将 `tab_control(action=release/activate/close)` 映射为内部 `release_tab/activate_tab/close_tab`；分支参数先校验，再复用 Hub 和扩展的发现、所有权及串行执行流程。
+
+Hub 的 list_tabs 先将完整标签身份保存到连接的 observed，再仅在返回副本中将 title/url 裁至 120/300 个 UTF-16 代码单元（不拆代理对），超长字段附带对应的 `_truncated:true`。裁剪不影响标签枚举、控制状态或 expected_url/title 的完整值精确校验。
 
 ## MCP 描述分层
 

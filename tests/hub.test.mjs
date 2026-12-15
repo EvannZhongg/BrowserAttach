@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcp } from '../src/mcp.mjs';
 import { startHub } from '../src/hub.mjs';
 import { AttachClient } from '../src/client.mjs';
 import { ROOT, VERSION, writeJson } from '../src/config.mjs';
@@ -105,6 +107,62 @@ test('claims require exact latest observation; ownership and release are connect
   await assert.rejects(b.call('upload_file', { tab_handle: claim.tab_handle, files: [] }), /belongs to another/);
   await f.claim(b, browser, 10);
   await a.call('release_tab', { tab_handle: claim.tab_handle }); await f.claim(b, browser);
+});
+
+test('MCP tab discovery bounds title/url previews and marks only omitted text', async t => {
+  const f = await fixture(t), browser = await f.extension();
+  f.tabs.splice(0, f.tabs.length, ...[0, 1, 119, 120, 121, 299, 300, 301, 100000].map((length, index) => ({
+    tab_id: index + 1, window_id: 7, title: '中'.repeat(length), url: 'x'.repeat(length), active: false, controllable: true,
+  })), { tab_id: 10, title: `${'x'.repeat(119)}😀tail`, url: `${'x'.repeat(299)}😀tail` });
+  const server = createMcp(f.client()), client = new Client({ name: 'discovery-preview', version: '1' });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await server.connect(st); await client.connect(ct);
+  t.after(async () => { await client.close(); await server.close(); });
+  const result = await client.callTool({ name: 'browser_discover', arguments: { kind: 'tabs', browser_id: browser.id } });
+  assert.ok(!result.isError);
+  const { tabs } = JSON.parse(result.content[0].text);
+  assert.equal(tabs.length, f.tabs.length);
+  for (const [index, tab] of tabs.entries()) {
+    const original = f.tabs[index];
+    for (const [field, limit] of [['title', 120], ['url', 300]]) {
+      assert.ok(tab[field].length <= limit);
+      assert.ok(original[field].startsWith(tab[field]));
+      assert.equal(tab[`${field}_truncated`], original[field].length > limit ? true : undefined);
+      assert.ok(!/[\uD800-\uDBFF]$/.test(tab[field]));
+      if (original[field].length <= limit) assert.equal(tab[field], original[field]);
+    }
+    const { title, url, ...metadata } = original;
+    for (const [key, value] of Object.entries(metadata)) assert.equal(tab[key], value);
+    assert.equal(tab.control, 'available');
+  }
+  assert.ok(result.content[0].text.length < 10000);
+});
+
+test('discovery previews preserve full exact claim guards and ownership across refreshes', async t => {
+  const f = await fixture(t), browser = await f.extension(), a = f.client(), b = f.client();
+  const title = `${'x'.repeat(120)} original`, url = `https://example.com/${'q'.repeat(300)}?secret=original`;
+  Object.assign(f.tabs[0], { title, url });
+  const args = { browser_id: browser.id, tab_id: 9 };
+  const preview = (await a.call('list_tabs', { browser_id: browser.id })).tabs[0];
+  for (const guards of [{ expected_title: preview.title }, { expected_url: preview.url },
+    { expected_title: title.replace('original', 'different') }, { expected_url: url.replace('original', 'different') }]) {
+    await assert.rejects(a.call('claim_tab', { ...args, ...guards }), /exact/);
+  }
+  assert.ok(!f.requests.some(request => request.command === 'claim_tab'));
+  const claimed = await a.call('claim_tab', { ...args, expected_title: title, expected_url: url });
+  assert.equal(claimed.title, title); assert.equal(claimed.url, url);
+  assert.equal(f.requests.at(-1).arguments.expected_title, title);
+  assert.equal(f.requests.at(-1).arguments.expected_url, url);
+  assert.equal((await a.call('list_tabs', { browser_id: browser.id })).tabs[0].control, 'yours');
+  assert.equal((await b.call('list_tabs', { browser_id: browser.id })).tabs[0].control, 'another_session');
+  await assert.rejects(b.call('claim_tab', args), /another MCP/);
+  assert.equal((await a.call('claim_tab', args)).title, title);
+  await a.call('release_tab', { tab_handle: claimed.tab_handle });
+  Object.assign(f.tabs[0], { title: 'Short', url: 'https://example.com/new' });
+  const refreshed = (await a.call('list_tabs', { browser_id: browser.id })).tabs[0];
+  assert.equal(refreshed.title_truncated, undefined); assert.equal(refreshed.url_truncated, undefined);
+  await assert.rejects(a.call('claim_tab', { ...args, expected_title: title, expected_url: url }), /exact/);
+  assert.ok((await a.call('claim_tab', args)).tab_handle);
 });
 
 test('disconnect releases owner; browser restart invalidates old handles', async t => {

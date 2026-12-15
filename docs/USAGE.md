@@ -1,6 +1,6 @@
 # BrowserAttach 使用指南
 
-适用于 **0.36.2**：Node.js 22+、Chrome / Edge 125+、24 个 MCP 工具。安装、配对与升级见 [README](../README.md)，宿主配置见 [Agent 集成](AGENT-INTEGRATION.md)，内部机制见 [架构说明](ARCHITECTURE.md)。
+适用于 **0.36.3**：Node.js 22+、Chrome / Edge 125+、24 个 MCP 工具。安装、配对与升级见 [README](../README.md)，宿主配置见 [Agent 集成](AGENT-INTEGRATION.md)，内部机制见 [架构说明](ARCHITECTURE.md)。
 
 本文供按需查阅，不会自动通过 MCP 发送给 agent。MCP 初始化 `instructions` 提供通用规则，工具 description 与参数 schema 提供调用说明；宿主应把 instructions 纳入模型上下文。
 
@@ -15,6 +15,8 @@
 5. 按任务核对页面结果，结束后 `browser_tab_control(action="release", tab_handle)`。
 
 `tab_id` 必须来自本连接最近一次标签发现；`tab_handle` 不能跨连接使用。同一标签只允许一个 owner。claim 可省略 `expected_url` / `expected_title`；提供时须与发现及接管时的身份精确一致。省略标题校验可容忍标题变化，接管后仍应检查返回的当前身份。
+
+标签发现仅输出 title 前 120、URL 前 300 个 UTF-16 代码单元，不拆开代理对；超出时分别附带 `title_truncated:true` / `url_truncated:true`，未截断时省略标记。仍列出全部标签及控制状态，不限制标签数量。Hub 内部保留完整身份用于精确校验；不能把截断预览传入 `expected_title` / `expected_url`，对应 guard 应省略或提供已知完整值。接管结果仍返回当前完整身份。
 
 普通 `file://` 页面使用相同流程：先在浏览器中打开文件，在 Chrome / Edge 的扩展详情中为 BrowserAttach 开启“允许访问文件网址”，再发现并接管。发现结果的 `controllable` 包含该开关检查；接管、每次操作以及导航到本地文件前都会重新检查，释放控制不受该检查阻塞。改变开关可能重载扩展并作废旧连接与句柄，此时重新发现浏览器及标签再接管。AX、截图、输入、导航和 ref 失效规则与 HTTP(S) 页面一致。内置 PDF 查看器的正文 AX 和截图能力不在本次支持保证内，仍受浏览器限制；不会开放浏览器内部页或任意扩展页。
 

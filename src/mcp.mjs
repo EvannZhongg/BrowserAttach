@@ -104,7 +104,7 @@ export function createMcp(client) {
       } catch (error) { return { ...text(errorData(error)), isError: true }; }
     });
   }
-  tool('discover', 'List connected profiles/capabilities or tabs with URL/title and control status. Tab discovery records this connection\'s latest observation for claim_tab.', {
+  tool('discover', 'List connected profiles/capabilities or tabs with control status. Tab title/url previews are limited to 120/300 characters; title_truncated/url_truncated mark omitted text. Records this connection\'s latest observation for claim_tab.', {
     kind: z.enum(['browsers', 'tabs']),
     browser_id: z.string().min(1).optional().describe('Required for kind=tabs; omit for kind=browsers.'),
   }, args => args.kind === 'browsers' ? 'list_browsers' : 'list_tabs', args => {
@@ -126,7 +126,7 @@ export function createMcp(client) {
     max_chars: integerRange('max_chars', 1, 100000).default(20000).describe('Text/HTML page budget; capture_truncated marks source loss. JSON returns whole, ignores this budget, errors above 1M chars.'),
     timeout_ms: integerRange('timeout_ms', 100, 30000).optional().describe('Default 15000; total including creation/cleanup, reserving capture time after unmet waits.'),
   }, null, args => { fetchOptions(args); return args; });
-  tool('claim_tab', 'Exclusively claim a tab_id from this connection\'s latest tab discovery; optional expected_url/title must match exactly.', {
+  tool('claim_tab', 'Exclusively claim a tab_id from this connection\'s latest tab discovery; optional expected_url/title must match the full identity exactly. Omit guards for truncated discovery fields, never pass their previews as exact values.', {
     browser_id: z.string(), tab_id: z.number().int(), expected_url: z.string().optional(), expected_title: z.string().optional(),
   });
   tool('tab_control', 'Release control and leave the page open, activate the tab, or close it (may discard unsaved state). Release/close invalidate tab_handle.', {
